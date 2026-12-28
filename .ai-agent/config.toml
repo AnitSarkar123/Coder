@@ -12,3 +12,6 @@ hooks_enabled = false
 max_turns = 100
 max_tool_output_tokens = 40000
 debug = false
+[mcp_servers.filesystem]
+command = "npx"
+args = ["-y", "@modelcontextprotocol/server-filesystem", "E:\Important_full_stack_projects_for_job\CodingAIAgent\Coder\.ai-agent", "/tmp"]
