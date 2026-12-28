@@ -1,31 +1,39 @@
 from __future__ import annotations
-# from pyexpat.errors import messages
-from typing import AsyncGenerator
+from typing import AsyncGenerator, Awaitable, Callable
 from agent.events import AgentEvent, AgentEventType
 from agent.session import Session
+from client.response import StreamEventType, TokenUsage, ToolCall, ToolResultMessage
 from config.config import Config
-
-from client.response import StreamEventType, StreamEvent, TextDelta, TokenUsage, parse_tool_call_arguments, ToolCall, ToolCallDelta,ToolResultMessage
-
+from prompts.system import create_loop_breaker_prompt
+from tools.base import ToolConfirmation
 
 
 class Agent:
-    def __init__(self,config:Config):
+    def __init__(
+        self,
+        config: Config,
+        confirmation_callback: Callable[[ToolConfirmation], bool] | None = None,
+    ):
         self.config = config
-        self._config = config
         self.session: Session | None = Session(self.config)
-        
-    async def run(self,message:str):
+        self.session.approval_manager.confirmation_callback = confirmation_callback
+
+    async def run(self, message: str):
+        await self.session.hook_system.trigger_before_agent(message)
         yield AgentEvent.agent_start(message)
         self.session.context_manager.add_user_message(message)
+
         final_response: str | None = None
-        async for event in self._agentic_loop(message):
+
+        async for event in self._agentic_loop():
             yield event
+
             if event.type == AgentEventType.TEXT_COMPLETE:
-                    final_response = event.data.get("content")
-                
-        yield AgentEvent.agent_end(response=final_response)
-        
+                final_response = event.data.get("content")
+
+        await self.session.hook_system.trigger_after_agent(message, final_response)
+        yield AgentEvent.agent_end(final_response)
+
     async def _agentic_loop(self) -> AsyncGenerator[AgentEvent, None]:
         max_turns = self.config.max_turns
 
@@ -166,6 +174,7 @@ class Agent:
         exc_val,
         exc_tb,
     ) -> None:
-        if self.session and self.session.client:
+        if self.session and self.session.client and self.session.mcp_manager:
             await self.session.client.close()
+            await self.session.mcp_manager.shutdown()
             self.session = None
