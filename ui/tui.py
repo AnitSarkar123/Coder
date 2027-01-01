@@ -17,9 +17,8 @@ from utils.paths import display_path_rel_to_cwd
 import re
 
 from utils.text import truncate_text
+
 AGENT_THEME = Theme(
-    
-    
     {
         # General
         "info": "cyan",
@@ -56,10 +55,11 @@ def get_console() -> Console:
 
     return _console
 
+
 class TUI:
     def __init__(
         self,
-        config:Config,
+        config: Config,
         console: Console | None = None,
     ) -> None:
         self.console = console or get_console()
@@ -67,25 +67,25 @@ class TUI:
         self._tool_args_by_call_id: dict[str, dict[str, Any]] = {}
         self.config = config
         self.cwd = self.config.cwd
-        self._max_block_tokens = 25000
-        
+        self._max_block_tokens = 2500
 
-    def stream_assistant_delta(self, content: str) -> None:
-        self.console.print(content, end="", markup=False)
     def begin_assistant(self) -> None:
         self.console.print()
         self.console.print(Rule(Text("Assistant", style="assistant")))
         self._assistant_stream_open = True
+
     def end_assistant(self) -> None:
         if self._assistant_stream_open:
             self.console.print()
         self._assistant_stream_open = False
+
     def stream_assistant_delta(self, content: str) -> None:
         self.console.print(content, end="", markup=False)
+
     def _ordered_args(self, tool_name: str, args: dict[str, Any]) -> list[tuple]:
         _PREFERRED_ORDER = {
             "read_file": ["path", "offset", "limit"],
-            "write_file": ["path","create_directories", "content"],
+            "write_file": ["path", "create_directories", "content"],
             "edit": ["path", "replace_all", "old_string", "new_string"],
             "shell": ["command", "timeout", "cwd"],
             "list_dir": ["path", "include_hidden"],
@@ -108,6 +108,7 @@ class TUI:
         ordered.extend((key, args[key]) for key in remaining_keys)
 
         return ordered
+
     def _render_args_table(self, tool_name: str, args: dict[str, Any]) -> Table:
         table = Table.grid(padding=(0, 1))
         table.add_column(style="muted", justify="right", no_wrap=True)
@@ -126,6 +127,7 @@ class TUI:
             table.add_row(key, value)
 
         return table
+
     def tool_call_start(
         self,
         call_id: str,
@@ -168,7 +170,7 @@ class TUI:
         )
         self.console.print()
         self.console.print(panel)
-    
+
     def _extract_read_file_code(self, text: str) -> tuple[int, str] | None:
         body = text
         header_match = re.match(r"^Showing lines (\d+)-(\d+) of (\d+)\n\n", text)
@@ -305,7 +307,6 @@ class TUI:
                 output_display = truncate_text(
                     output,
                     "",
-                    240,
                     self._max_block_tokens,
                 )
                 blocks.append(
@@ -551,7 +552,7 @@ class TUI:
         )
         self.console.print()
         self.console.print(panel)
-    
+
     def handle_confirmation(self, confirmation: ToolConfirmation) -> bool:
         output = [
             Text(confirmation.tool_name, style="tool"),
@@ -591,4 +592,29 @@ class TUI:
         return response.lower() in {"y", "yes"}
 
     def show_help(self) -> None:
-        help_text = ""
+        help_text = """
+## Commands
+
+- `/help` - Show this help
+- `/exit` or `/quit` - Exit the agent
+- `/clear` - Clear conversation history
+- `/config` - Show current configuration
+- `/model <name>` - Change the model
+- `/approval <mode>` - Change approval mode
+- `/stats` - Show session statistics
+- `/tools` - List available tools
+- `/mcp` - Show MCP server status
+- `/save` - Save current session
+- `/checkpoint [name]` - Create a checkpoint
+- `/checkpoints` - List available checkpoints
+- `/restore <checkpoint_id>` - Restore a checkpoint
+- `/sessions` - List saved sessions
+- `/resume <session_id>` - Resume a saved session
+
+## Tips
+
+- Just type your message to chat with the agent
+- The agent can read, write, and execute code
+- Some operations require approval (can be configured)
+"""
+        self.console.print(Markdown(help_text))
