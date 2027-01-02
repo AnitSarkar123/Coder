@@ -92,7 +92,7 @@ class TUI:
             "grep": ["path", "case_insensitive", "pattern"],
             "glob": ["path", "pattern"],
             "todos": ["id", "action", "content"],
-            "memory": ["action", "key", "value"],
+            "memory": ["action", "scope", "key", "value"],
         }
 
         preferred = _PREFERRED_ORDER.get(tool_name, [])
@@ -492,10 +492,13 @@ class TUI:
         elif name == "memory" and success:
             action = args.get("action")
             key = args.get("key")
+            scope = metadata.get("scope")
             found = metadata.get("found")
             summary = []
             if isinstance(action, str) and action:
                 summary.append(action)
+            if isinstance(scope, str) and scope:
+                summary.append(scope.replace("_", "-"))
             if isinstance(key, str) and key:
                 summary.append(key)
             if isinstance(found, bool):

@@ -3,6 +3,7 @@ import json
 from typing import Any
 import uuid
 from client.llm_client import LLMClient
+from agent.tool_router import JevToolRouter
 from config.config import Config
 from config.loader import get_data_dir
 from context.compaction import ChatCompactor
@@ -19,6 +20,7 @@ class Session:
     def __init__(self, config: Config):
         self.config = config
         self.client = LLMClient(config=config)
+        self.tool_router = JevToolRouter(config)
         self.tool_registry = create_default_registry(config)
         self.context_manager: ContextManager | None = None
         self.discovery_manager = ToolDiscoveryManager(

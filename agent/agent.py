@@ -1,11 +1,12 @@
 from __future__ import annotations
-from typing import AsyncGenerator, Awaitable, Callable
+import json
+from typing import Any, AsyncGenerator, Callable
 from agent.events import AgentEvent, AgentEventType
 from agent.session import Session
 from client.response import StreamEventType, TokenUsage, ToolCall, ToolResultMessage
 from config.config import Config
 from prompts.system import create_loop_breaker_prompt
-from tools.base import ToolConfirmation
+from tools.base import ToolConfirmation, ToolResult
 
 
 class Agent:
@@ -25,7 +26,7 @@ class Agent:
 
         final_response: str | None = None
 
-        async for event in self._agentic_loop():
+        async for event in self._agentic_loop(message):
             yield event
 
             if event.type == AgentEventType.TEXT_COMPLETE:
@@ -34,8 +35,21 @@ class Agent:
         await self.session.hook_system.trigger_after_agent(message, final_response)
         yield AgentEvent.agent_end(final_response)
 
-    async def _agentic_loop(self) -> AsyncGenerator[AgentEvent, None]:
+    async def _agentic_loop(self, request: str) -> AsyncGenerator[AgentEvent, None]:
         max_turns = self.config.max_turns
+
+        available_tools = self.session.tool_registry.get_tools()
+        selected_tool_names = await self.session.tool_router.select_tools(
+            request,
+            available_tools,
+        )
+        if selected_tool_names is None:
+            tools = available_tools
+        else:
+            selected_names = set(selected_tool_names)
+            tools = [tool for tool in available_tools if tool.name in selected_names]
+        tool_schemas = [tool.to_openai_schema() for tool in tools]
+        offered_tool_names = {tool.name for tool in tools}
 
         for turn_num in range(max_turns):
             self.session.increment_turn()
@@ -51,8 +65,6 @@ class Agent:
                     self.session.context_manager.replace_with_summary(summary)
                     self.session.context_manager.set_latest_usage(usage)
                     self.session.context_manager.add_usage(usage)
-
-            tool_schemas = self.session.tool_registry.get_schemas()
 
             tool_calls: list[ToolCall] = []
             usage: TokenUsage | None = None
@@ -76,6 +88,14 @@ class Agent:
                 elif event.type == StreamEventType.MESSAGE_COMPLETE:
                     usage = event.usage
 
+            for tool_call in tool_calls:
+                if tool_call.name in offered_tool_names:
+                    tool_call.arguments = await self._prepare_tool_arguments(
+                        tool_call.name,
+                        tool_call.arguments,
+                        request,
+                    )
+
             self.session.context_manager.add_assistant_message(
                 response_text or None,
                 (
@@ -85,7 +105,7 @@ class Agent:
                             "type": "function",
                             "function": {
                                 "name": tc.name,
-                                "arguments": str(tc.arguments),
+                                "arguments": json.dumps(tc.arguments),
                             },
                         }
                         for tc in tool_calls
@@ -124,13 +144,18 @@ class Agent:
                     args=tool_call.arguments,
                 )
 
-                result = await self.session.tool_registry.invoke(
-                    tool_call.name,
-                    tool_call.arguments,
-                    self.config.cwd,
-                    self.session.hook_system,
-                    self.session.approval_manager,
-                )
+                if tool_call.name not in offered_tool_names:
+                    result = ToolResult.error_result(
+                        f"Tool was not available for this request: {tool_call.name}"
+                    )
+                else:
+                    result = await self.session.tool_registry.invoke(
+                        tool_call.name,
+                        tool_call.arguments,
+                        self.config.cwd,
+                        self.session.hook_system,
+                        self.session.approval_manager,
+                    )
 
                 yield AgentEvent.tool_call_complete(
                     tool_call.call_id,
@@ -164,6 +189,27 @@ class Agent:
             self.session.context_manager.prune_tool_outputs()
         yield AgentEvent.agent_error(f"Maximum turns ({max_turns}) reached")
 
+    async def _prepare_tool_arguments(
+        self,
+        tool_name: str | None,
+        arguments: dict[str, Any],
+        request: str,
+    ) -> dict[str, Any]:
+        action = arguments.get("action")
+        if (
+            tool_name != "memory"
+            or not isinstance(action, str)
+            or action.lower() != "set"
+            or "scope" in arguments
+        ):
+            return arguments
+
+        scope = await self.session.tool_router.classify_memory_scope(request)
+        if scope is None:
+            return arguments
+
+        return {**arguments, "scope": scope}
+
     async def __aenter__(self) -> Agent:
         await self.session.initialize()
         return self
@@ -176,5 +222,6 @@ class Agent:
     ) -> None:
         if self.session and self.session.client and self.session.mcp_manager:
             await self.session.client.close()
+            await self.session.tool_router.close()
             await self.session.mcp_manager.shutdown()
             self.session = None

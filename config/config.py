@@ -12,6 +12,21 @@ class ModelConfig(BaseModel):
     context_window: int = 256_000
 
 
+class JevRouterConfig(BaseModel):
+    enabled: bool = Field(
+        False,
+        description="Use Jev to select candidate tools before the chat model runs.",
+    )
+    base_url: str | None = Field(
+        None,
+        description="Base URL of an OpenAI-compatible Jev gateway.",
+    )
+    model: str = Field(
+        "jev-latest",
+        description="Model identifier exposed by the Jev gateway.",
+    )
+
+
 class ShellEnvironmentPolicy(BaseModel):
     ignore_default_excludes: bool = False
     exclude_patterns: list[str] = Field(
@@ -85,6 +100,7 @@ class HookConfig(BaseModel):
 
 class Config(BaseModel):
     model: ModelConfig = Field(default_factory=ModelConfig)
+    jev_router: JevRouterConfig = Field(default_factory=JevRouterConfig)
     cwd: Path = Field(default_factory=Path.cwd)
     shell_environment: ShellEnvironmentPolicy = Field(
         default_factory=ShellEnvironmentPolicy
@@ -112,6 +128,10 @@ class Config(BaseModel):
     @property
     def base_url(self) -> str | None:
         return os.environ.get("BASE_URL")
+
+    @property
+    def jev_api_key(self) -> str | None:
+        return os.environ.get("JEV_API_KEY")
 
     @property
     def model_name(self) -> str:
