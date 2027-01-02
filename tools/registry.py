@@ -6,7 +6,11 @@ from safety.approval import ApprovalContext, ApprovalDecision, ApprovalManager
 from tools.base import Tool, ToolInvocation, ToolResult
 import logging
 from tools.builtin import ReadFileTool, get_all_builtin_tools
-from tools.subagents import SubagentTool, get_default_subagent_definitions
+from tools.subagents import (
+    ParallelSubagentsTool,
+    SubagentTool,
+    get_default_subagent_definitions,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -152,5 +156,7 @@ def create_default_registry(config: Config) -> ToolRegistry:
 
     for subagent_def in get_default_subagent_definitions():
         registry.register(SubagentTool(config, subagent_def))
+
+    registry.register(ParallelSubagentsTool(config))
 
     return registry

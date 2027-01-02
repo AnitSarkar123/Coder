@@ -1,0 +1,11 @@
+click>=8,<9
+ddgs>=9,<10
+fastmcp==4.2.4
+httpx>=0.28,<1
+openai>=2,<3
+platformdirs>=4,<5
+pydantic>=2.12,<3
+pydantic-evals>=2.85,<3
+rich>=14,<16
+tiktoken>=0.14,<1
+tomli>=2,<3

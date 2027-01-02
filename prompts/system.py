@@ -284,6 +284,11 @@ You have access to the following tools to accomplish your tasks:
    - For simple queries (like finding a specific function), use direct tools (`grep`, `read_file`) instead
    - Use sub-agents when the task involves complex refactoring, codebase exploration, or system-wide analysis"""
 
+    if any(tool.name == "parallel_subagents" for tool in tools):
+        guidelines += """
+
+When up to three independent tasks would materially benefit from parallel work, use `parallel_subagents` with focused, non-overlapping goals. Investigators and reviewers are read-only. Implementer, test engineer, and documentation workers edit isolated copies and return diffs; review those diffs and apply changes in the parent. For a needed specialist not covered by an existing profile, create a task with profile `custom`, a concise `custom_name`, and bounded `custom_instructions`; custom agents also edit only isolated copies and return diffs. No worker may use shell, network, MCP, or custom tools. Do not delegate dependent tasks or allow workers to target the shared workspace."""
+
     return guidelines
 
 

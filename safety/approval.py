@@ -137,9 +137,12 @@ class ApprovalManager:
 
         for path in context.affected_paths:
             path_decision = ApprovalDecision.NEEDS_CONFIRMATION
-            if path.is_relative_to(self.cwd):
-                path_decision = ApprovalDecision.APPROVED
-            else:
+            try:
+                if path.resolve().is_relative_to(self.cwd.resolve()):
+                    path_decision = ApprovalDecision.APPROVED
+                else:
+                    return path_decision
+            except (OSError, RuntimeError):
                 return path_decision
 
         if context.is_dangerous:

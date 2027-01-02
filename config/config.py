@@ -102,6 +102,7 @@ class Config(BaseModel):
     model: ModelConfig = Field(default_factory=ModelConfig)
     jev_router: JevRouterConfig = Field(default_factory=JevRouterConfig)
     cwd: Path = Field(default_factory=Path.cwd)
+    discover_custom_tools: bool = True
     shell_environment: ShellEnvironmentPolicy = Field(
         default_factory=ShellEnvironmentPolicy
     )

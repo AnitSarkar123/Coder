@@ -45,7 +45,8 @@ class Session:
         await self.mcp_manager.initialize()
         self.mcp_manager.register_tools(self.tool_registry)
 
-        self.discovery_manager.discover_all()
+        if self.config.discover_custom_tools:
+            self.discovery_manager.discover_all()
         self.context_manager = ContextManager(
             config=self.config,
             user_memory=self._load_memory(),
