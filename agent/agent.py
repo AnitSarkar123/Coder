@@ -221,7 +221,10 @@ class Agent:
         exc_tb,
     ) -> None:
         if self.session and self.session.client and self.session.mcp_manager:
-            await self.session.client.close()
-            await self.session.tool_router.close()
-            await self.session.mcp_manager.shutdown()
-            self.session = None
+            try:
+                await self.session.tool_registry.close()
+            finally:
+                await self.session.client.close()
+                await self.session.tool_router.close()
+                await self.session.mcp_manager.shutdown()
+                self.session = None

@@ -1,5 +1,6 @@
 from pydantic import BaseModel, Field
 
+from config.config import SandboxMode
 from tools.base import Tool, ToolInvocation, ToolKind, ToolResult
 from utils.paths import is_binary_file, resolve_path
 from utils.text import count_tokens, truncate_text
@@ -41,7 +42,11 @@ class ReadFileTool(Tool):
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = ReadFileParams(**invocation.params)
-        path = resolve_path(invocation.cwd, params.path)
+        path = resolve_path(
+            invocation.cwd,
+            params.path,
+            workspace_only=self.config.sandbox.mode != SandboxMode.HOST,
+        )
 
         if not path.exists():
             return ToolResult.error_result(f"File not found: {path}")

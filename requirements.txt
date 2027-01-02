@@ -1,9 +1,12 @@
 click>=8,<9
 ddgs>=9,<10
+docker>=7,<8
+e2b>=2,<3
 fastmcp==4.2.4
 httpx>=0.28,<1
 openai>=2,<3
 platformdirs>=4,<5
+PyYAML>=6,<7
 pydantic>=2.12,<3
 pydantic-evals>=2.85,<3
 rich>=14,<16

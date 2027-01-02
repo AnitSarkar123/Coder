@@ -9,6 +9,7 @@ from tools.base import (
 )
 from pydantic import BaseModel, Field
 
+from config.config import SandboxMode
 from utils.paths import ensure_parent_directory, resolve_path
 
 
@@ -46,7 +47,11 @@ class EditTool(Tool):
         invocation: ToolInvocation,
     ) -> ToolConfirmation | None:
         params = EditParams(**invocation.params)
-        path = resolve_path(invocation.cwd, params.path)
+        path = resolve_path(
+            invocation.cwd,
+            params.path,
+            workspace_only=self.config.sandbox.mode != SandboxMode.HOST,
+        )
 
         is_new_file = not path.exists()
 
@@ -89,7 +94,11 @@ class EditTool(Tool):
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = EditParams(**invocation.params)
-        path = resolve_path(invocation.cwd, params.path)
+        path = resolve_path(
+            invocation.cwd,
+            params.path,
+            workspace_only=self.config.sandbox.mode != SandboxMode.HOST,
+        )
 
         if not path.exists():
             if params.old_string:

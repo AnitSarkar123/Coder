@@ -5,7 +5,8 @@ from hooks.hook_system import HookSystem
 from safety.approval import ApprovalContext, ApprovalDecision, ApprovalManager
 from tools.base import Tool, ToolInvocation, ToolResult
 import logging
-from tools.builtin import ReadFileTool, get_all_builtin_tools
+from tools.builtin import ReadFileTool, ShellTool, get_all_builtin_tools
+from utils.paths import WorkspacePathError
 from tools.subagents import (
     ParallelSubagentsTool,
     SubagentTool,
@@ -69,6 +70,11 @@ class ToolRegistry:
     def get_schemas(self) -> list[dict[str, Any]]:
         return [tool.to_openai_schema() for tool in self.get_tools()]
 
+    async def close(self) -> None:
+        shell_tool = self._tools.get("shell")
+        if isinstance(shell_tool, ShellTool):
+            await shell_tool.close()
+
     async def invoke(
         self,
         name: str,
@@ -106,7 +112,10 @@ class ToolRegistry:
             cwd=cwd,
         )
         if approval_manager:
-            confirmation = await tool.get_confirmation(invocation)
+            try:
+                confirmation = await tool.get_confirmation(invocation)
+            except WorkspacePathError as error:
+                return ToolResult.error_result(str(error))
             if confirmation:
                 context = ApprovalContext(
                     tool_name=name,
@@ -134,6 +143,8 @@ class ToolRegistry:
 
         try:
             result = await tool.execute(invocation)
+        except WorkspacePathError as e:
+            result = ToolResult.error_result(str(e))
         except Exception as e:
             logger.exception(f"Tool {name} raised unexpected error")
             result = ToolResult.error_result(

@@ -1,6 +1,7 @@
 from tools.base import Tool, ToolInvocation, ToolKind, ToolResult
 from pydantic import BaseModel, Field
 
+from config.config import SandboxMode
 from utils.paths import resolve_path
 
 
@@ -23,7 +24,11 @@ class ListDirTool(Tool):
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = ListDirParams(**invocation.params)
 
-        dir_path = resolve_path(invocation.cwd, params.path)
+        dir_path = resolve_path(
+            invocation.cwd,
+            params.path,
+            workspace_only=self.config.sandbox.mode != SandboxMode.HOST,
+        )
 
         if not dir_path.exists() or not dir_path.is_dir():
             return ToolResult.error_result(f"Directory does not exist: {dir_path}")

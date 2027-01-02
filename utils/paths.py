@@ -1,12 +1,49 @@
 from pathlib import Path
+import os
 
 
-def resolve_path(base: str | Path, path: str | Path):
+class WorkspacePathError(ValueError):
+    pass
+
+
+def resolve_path(
+    base: str | Path,
+    path: str | Path,
+    *,
+    workspace_only: bool = False,
+) -> Path:
     path = Path(path)
-    if path.is_absolute():
-        return path.resolve()
+    if not workspace_only:
+        if path.is_absolute():
+            return path.resolve()
 
-    return Path(base).resolve() / path
+        return Path(base).resolve() / path
+
+    workspace = Path(base).resolve()
+    candidate = path if path.is_absolute() else workspace / path
+    candidate = Path(os.path.abspath(candidate))
+
+    try:
+        relative_path = candidate.relative_to(workspace)
+    except ValueError as error:
+        raise WorkspacePathError(
+            f"Path is outside the configured workspace: {path}"
+        ) from error
+
+    current = workspace
+    for part in relative_path.parts:
+        current = current / part
+        if current.is_symlink():
+            raise WorkspacePathError(
+                f"Sandboxed file tools do not follow symlinks: {path}"
+            )
+
+    resolved = candidate.resolve()
+    if not resolved.is_relative_to(workspace):
+        raise WorkspacePathError(
+            f"Path is outside the configured workspace: {path}"
+        )
+    return resolved
 
 
 def display_path_rel_to_cwd(path: str, cwd: Path | None) -> str:

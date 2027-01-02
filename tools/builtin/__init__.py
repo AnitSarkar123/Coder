@@ -10,6 +10,7 @@ from tools.builtin.web_fetch import WebFetchTool
 from tools.builtin.todo import TodosTool
 from tools.builtin.memory import MemoryTool
 from tools.builtin.apply_patch import ApplyPatchTool
+from tools.builtin.load_skill import LoadSkillTool
 __all__ = [
     'ReadFileTool',
     'EditTool',
@@ -22,7 +23,8 @@ __all__ = [
     'WebFetchTool',
     'TodosTool',
     'MemoryTool',
-    'ApplyPatchTool'
+    'ApplyPatchTool',
+    'LoadSkillTool'
 ]
 def get_all_builtin_tools() -> list[type]:
     return [
@@ -37,5 +39,6 @@ def get_all_builtin_tools() -> list[type]:
         WebFetchTool,
         TodosTool,
         MemoryTool,
-        ApplyPatchTool
+        ApplyPatchTool,
+        LoadSkillTool
     ]

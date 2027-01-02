@@ -4,7 +4,8 @@ import re
 from tools.base import Tool, ToolInvocation, ToolKind, ToolResult
 from pydantic import BaseModel, Field
 
-from utils.paths import is_binary_file, resolve_path
+from config.config import SandboxMode
+from utils.paths import WorkspacePathError, is_binary_file, resolve_path
 
 
 class GrepParams(BaseModel):
@@ -27,7 +28,12 @@ class GrepTool(Tool):
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = GrepParams(**invocation.params)
 
-        search_path = resolve_path(invocation.cwd, params.path)
+        workspace_only = self.config.sandbox.mode != SandboxMode.HOST
+        search_path = resolve_path(
+            invocation.cwd,
+            params.path,
+            workspace_only=workspace_only,
+        )
 
         if not search_path.exists():
             return ToolResult.error_result(f"Path does not exist: {search_path}")
@@ -42,6 +48,12 @@ class GrepTool(Tool):
             files = self._find_files(search_path)
         else:
             files = [search_path]
+        if workspace_only:
+            files = [
+                file_path
+                for file_path in files
+                if self._is_in_workspace(invocation.cwd, file_path)
+            ]
 
         output_lines = []
         matches = 0
@@ -113,5 +125,12 @@ class GrepTool(Tool):
                     files.append(file_path)
                     if len(files) >= 500:
                         return files
-
         return files
+
+    @staticmethod
+    def _is_in_workspace(workspace: Path, path: Path) -> bool:
+        try:
+            resolve_path(workspace, path, workspace_only=True)
+            return True
+        except WorkspacePathError:
+            return False

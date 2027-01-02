@@ -1,11 +1,15 @@
-import asyncio
-import os
 from pathlib import Path
-import signal
-import sys
-from tools.base import Tool, ToolConfirmation, ToolInvocation, ToolKind, ToolResult
+
 from pydantic import BaseModel, Field
-import fnmatch
+
+from config.config import Config, SandboxMode
+from tools.base import Tool, ToolConfirmation, ToolInvocation, ToolKind, ToolResult
+from tools.sandbox_executor import (
+    SandboxExecutor,
+    SandboxUnavailableError,
+    WorkspaceSyncError,
+)
+from utils.paths import WorkspacePathError, resolve_path
 
 BLOCKED_COMMANDS = {
     "rm -rf /",
@@ -16,7 +20,7 @@ BLOCKED_COMMANDS = {
     "mkfs",
     "fdisk",
     "parted",
-    ":(){ :|:& };:",  # Fork bomb
+    ":(){ :|:& };:",
     "chmod 777 /",
     "chmod -R 777",
     "shutdown",
@@ -40,8 +44,11 @@ class ShellTool(Tool):
     name = "shell"
     kind = ToolKind.SHELL
     description = "Execute a shell command. Use this for running system commands, scripts and CLI tools."
-
     schema = ShellParams
+
+    def __init__(self, config: Config):
+        super().__init__(config)
+        self.executor = SandboxExecutor(config)
 
     async def get_confirmation(
         self, invocation: ToolInvocation
@@ -68,93 +75,60 @@ class ShellTool(Tool):
 
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = ShellParams(**invocation.params)
-
         command = params.command.lower().strip()
-        for blocked in BLOCKED_COMMANDS:
-            if blocked in command:
-                return ToolResult.error_result(
-                    f"Command blocked for safety: {params.command}",
-                    metadata={"blocked": True},
-                )
+        if any(blocked in command for blocked in BLOCKED_COMMANDS):
+            return ToolResult.error_result(
+                f"Command blocked for safety: {params.command}",
+                metadata={"blocked": True},
+            )
 
-        if params.cwd:
-            cwd = Path(params.cwd)
-            if not cwd.is_absolute():
-                cwd = invocation.cwd / cwd
-        else:
-            cwd = invocation.cwd
+        workspace = Path(invocation.cwd).resolve()
+        requested_cwd = params.cwd or "."
+        try:
+            cwd = resolve_path(
+                workspace,
+                requested_cwd,
+                workspace_only=self.config.sandbox.mode != SandboxMode.HOST,
+            )
+        except WorkspacePathError as error:
+            return ToolResult.error_result(str(error))
 
-        if not cwd.exists():
+        if not cwd.exists() or not cwd.is_dir():
             return ToolResult.error_result(f"Working directory doesn't exist: {cwd}")
 
-        env = self._build_environment()
-        if sys.platform == "win32":
-            shell_cmd = ["cmd.exe", "/c", params.command]
-        else:
-            shell_cmd = ["/bin/bash", "-c", params.command]
-
-        process = await asyncio.create_subprocess_exec(
-            *shell_cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            cwd=cwd,
-            env=env,
-            start_new_session=True,
-        )
-
         try:
-            stdout_data, stderr_data = await asyncio.wait_for(
-                process.communicate(),
-                timeout=params.timeout,
+            result = await self.executor.execute(
+                params.command,
+                workspace,
+                cwd,
+                params.timeout,
             )
-        except asyncio.TimeoutError:
-            if sys.platform != "win32":
-                os.killpg(os.getpgid(process.pid), signal.SIGKILL)
-            else:
-                process.kill()
-            await process.wait()
-            return ToolResult.error_result(f"Command timed out after {params.timeout}s")
+        except (SandboxUnavailableError, WorkspaceSyncError) as error:
+            return ToolResult.error_result(str(error))
 
-        stdout = stdout_data.decode("utf-8", errors="replace")
-        stderr = stderr_data.decode("utf-8", errors="replace")
-        exit_code = process.returncode
+        output = result.stdout
+        if result.stderr:
+            output += ("\n--- stderr ---\n" if output else "") + result.stderr
+        if result.exit_code not in (None, 0) and not result.timed_out:
+            output += f"\nExit code: {result.exit_code}"
+        if result.notice:
+            output = f"{result.notice}\n{output}"
 
-        output = ""
-        if stdout.strip():
-            output += stdout.rstrip()
-
-        if stderr.strip():
-            output += "\n--- stderr ---\n"
-            output += stderr.rstrip()
-
-        if exit_code != 0:
-            output += f"\nExit code: {exit_code}"
-
-        if len(output) > 100 * 1024:
-            output = output[: 100 * 1024] + "\n... [output truncated]"
+        if result.timed_out:
+            return ToolResult.error_result(
+                result.stderr,
+                output=output,
+                metadata={"fallback_to_host": bool(result.notice)},
+            )
 
         return ToolResult(
-            success=exit_code == 0,
+            success=result.exit_code == 0,
             output=output,
-            error=stderr if exit_code != 0 else None,
-            exit_code=exit_code,
+            error=result.stderr if result.exit_code != 0 else None,
+            exit_code=result.exit_code,
+            truncated=result.truncated,
+            metadata={"fallback_to_host": bool(result.notice)},
         )
 
-    def _build_environment(self) -> dict[str, str]:
-        env = os.environ.copy()
-
-        shell_environment = self.config.shell_environment
-
-        if not shell_environment.ignore_default_excludes:
-            for pattern in shell_environment.exclude_patterns:
-                keys_to_remove = [
-                    k for k in env.keys() if fnmatch.fnmatch(k.upper(), pattern.upper())
-                ]
-
-                for k in keys_to_remove:
-                    del env[k]
-
-        if shell_environment.set_vars:
-            env.update(shell_environment.set_vars)
-
-        return env
+    async def close(self) -> None:
+        await self.executor.close()

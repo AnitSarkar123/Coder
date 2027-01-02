@@ -7,6 +7,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from config.config import SandboxMode
+
 from tools.base import (
     FileDiff,
     ToolConfirmation,
@@ -102,7 +104,12 @@ class ApplyPatchTool(Tool):
     SEPARATOR = re.compile(r"^={7}\s*$")
     REPLACE_END = re.compile(r"^>{7}\s*REPLACE\s*$")
 
-    def _parse_patch(self, patch_text: str, cwd: Path) -> ParsedPatch:
+    def _parse_patch(
+        self,
+        patch_text: str,
+        cwd: Path,
+        workspace_only: bool = False,
+    ) -> ParsedPatch:
         operations: list[PatchOperation] = []
         errors: list[str] = []
 
@@ -128,7 +135,9 @@ class ApplyPatchTool(Tool):
                 continue
 
             if match := self.UPDATE_FILE.match(line):
-                path = resolve_path(cwd, match.group(1).strip())
+                path = resolve_path(
+                    cwd, match.group(1).strip(), workspace_only=workspace_only
+                )
                 i += 1
                 op, i, err = self._parse_update(lines, i, path)
                 if err:
@@ -137,7 +146,9 @@ class ApplyPatchTool(Tool):
                     operations.append(op)
 
             elif match := self.CREATE_FILE.match(line):
-                path = resolve_path(cwd, match.group(1).strip())
+                path = resolve_path(
+                    cwd, match.group(1).strip(), workspace_only=workspace_only
+                )
                 i += 1
                 content, i = self._read_until_next_operation(lines, i)
                 operations.append(
@@ -149,7 +160,9 @@ class ApplyPatchTool(Tool):
                 )
 
             elif match := self.DELETE_FILE.match(line):
-                path = resolve_path(cwd, match.group(1).strip())
+                path = resolve_path(
+                    cwd, match.group(1).strip(), workspace_only=workspace_only
+                )
                 operations.append(
                     PatchOperation(
                         action=PatchAction.DELETE,
@@ -159,8 +172,12 @@ class ApplyPatchTool(Tool):
                 i += 1
 
             elif match := self.RENAME_FILE.match(line):
-                old_path = resolve_path(cwd, match.group(1).strip())
-                new_path = resolve_path(cwd, match.group(2).strip())
+                old_path = resolve_path(
+                    cwd, match.group(1).strip(), workspace_only=workspace_only
+                )
+                new_path = resolve_path(
+                    cwd, match.group(2).strip(), workspace_only=workspace_only
+                )
                 operations.append(
                     PatchOperation(
                         action=PatchAction.RENAME,
@@ -258,7 +275,11 @@ class ApplyPatchTool(Tool):
         except Exception:
             return None
 
-        parsed = self._parse_patch(params.patch, invocation.cwd)
+        parsed = self._parse_patch(
+            params.patch,
+            invocation.cwd,
+            workspace_only=self.config.sandbox.mode != SandboxMode.HOST,
+        )
 
         if parsed.errors:
             return None
@@ -294,7 +315,11 @@ class ApplyPatchTool(Tool):
         except Exception as e:
             return ToolResult.error_result(f"Invalid parameters: {e}")
 
-        parsed = self._parse_patch(params.patch, invocation.cwd)
+        parsed = self._parse_patch(
+            params.patch,
+            invocation.cwd,
+            workspace_only=self.config.sandbox.mode != SandboxMode.HOST,
+        )
 
         if parsed.errors:
             return ToolResult.error_result(

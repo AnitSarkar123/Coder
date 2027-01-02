@@ -4,7 +4,8 @@ import re
 from tools.base import Tool, ToolInvocation, ToolKind, ToolResult
 from pydantic import BaseModel, Field
 
-from utils.paths import is_binary_file, resolve_path
+from config.config import SandboxMode
+from utils.paths import WorkspacePathError, is_binary_file, resolve_path
 
 
 class GlobParams(BaseModel):
@@ -25,7 +26,12 @@ class GlobTool(Tool):
     async def execute(self, invocation: ToolInvocation) -> ToolResult:
         params = GlobParams(**invocation.params)
 
-        search_path = resolve_path(invocation.cwd, params.path)
+        workspace_only = self.config.sandbox.mode != SandboxMode.HOST
+        search_path = resolve_path(
+            invocation.cwd,
+            params.path,
+            workspace_only=workspace_only,
+        )
 
         if not search_path.exists() or not search_path.is_dir():
             return ToolResult.error_result(f"Directory does not exist: {search_path}")
@@ -33,6 +39,12 @@ class GlobTool(Tool):
         try:
             matches = list(search_path.glob(params.pattern))
             matches = [p for p in matches if p.is_file()]
+            if workspace_only:
+                matches = [
+                    path
+                    for path in matches
+                    if self._is_in_workspace(invocation.cwd, path)
+                ]
         except Exception as e:
             return ToolResult.error_result(f"Error searching: {e}")
 
@@ -76,5 +88,12 @@ class GlobTool(Tool):
                     files.append(file_path)
                     if len(files) >= 500:
                         return files
-
         return files
+
+    @staticmethod
+    def _is_in_workspace(workspace: Path, path: Path) -> bool:
+        try:
+            resolve_path(workspace, path, workspace_only=True)
+            return True
+        except WorkspacePathError:
+            return False

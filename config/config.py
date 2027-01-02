@@ -35,6 +35,19 @@ class ShellEnvironmentPolicy(BaseModel):
     set_vars: dict[str, str] = Field(default_factory=dict)
 
 
+class SandboxMode(str, Enum):
+    HOST = "host"
+    DOCKER = "docker"
+    E2B = "e2b"
+
+
+class SandboxConfig(BaseModel):
+    mode: SandboxMode = SandboxMode.HOST
+    fallback_to_host: bool = False
+    docker_image: str = Field(default="python:3.12-slim", min_length=1)
+    allow_network_access: bool = False
+
+
 class MCPServerConfig(BaseModel):
     enabled: bool = True
     startup_timeout_sec: float = 10
@@ -101,6 +114,7 @@ class HookConfig(BaseModel):
 class Config(BaseModel):
     model: ModelConfig = Field(default_factory=ModelConfig)
     jev_router: JevRouterConfig = Field(default_factory=JevRouterConfig)
+    sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
     cwd: Path = Field(default_factory=Path.cwd)
     discover_custom_tools: bool = True
     shell_environment: ShellEnvironmentPolicy = Field(
@@ -133,6 +147,10 @@ class Config(BaseModel):
     @property
     def jev_api_key(self) -> str | None:
         return os.environ.get("JEV_API_KEY")
+
+    @property
+    def e2b_api_key(self) -> str | None:
+        return os.environ.get("E2B_API_KEY")
 
     @property
     def model_name(self) -> str:
